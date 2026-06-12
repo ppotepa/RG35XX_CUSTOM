@@ -1,6 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+usage() {
+  cat <<EOF
+RG35XX H one-shot builder
+
+Usage: $0 [OPTIONS]
+
+Options:
+  --device=DEVICE       Target disk device (default: EMMC_DEV or /dev/mmcblk0)
+  --boot-part=PART      Boot partition device (default: partition 4 on DEVICE)
+  --root-part=PART      Rootfs partition device (default: partition 5 on DEVICE)
+  --help, -h            Show this help message
+
+Examples:
+  sudo $0
+  sudo $0 --device=/dev/sdc
+  sudo $0 --boot-part=/dev/sdc4 --root-part=/dev/sdc5
+
+Environment overrides are still supported: EMMC_DEV, BOOT_PART, ROOT_PART.
+EOF
+}
+
+partition_path() {
+  local disk="$1"
+  local part_number="$2"
+
+  if [[ "$disk" == *[0-9] ]]; then
+    printf '%sp%s\n' "$disk" "$part_number"
+  else
+    printf '%s%s\n' "$disk" "$part_number"
+  fi
+}
+
 ### --- USER SETTINGS (edit if needed) ---
 # Kernel repo + branch
 LINUX_URL="${LINUX_URL:-https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git}"
@@ -15,8 +47,8 @@ export O="${O:-$PWD/out}"
 
 # Device nodes (verify with lsblk!)
 EMMC_DEV="${EMMC_DEV:-/dev/mmcblk0}"
-BOOT_PART="${BOOT_PART:-${EMMC_DEV}p4}"
-ROOT_PART="${ROOT_PART:-${EMMC_DEV}p5}"
+BOOT_PART="${BOOT_PART:-}"
+ROOT_PART="${ROOT_PART:-}"
 
 # Packaging mode: catdt | with-dt
 PACK_MODE="${PACK_MODE:-catdt}"
@@ -31,6 +63,57 @@ DTB_NAME="${DTB_NAME:-sun50i-h700-anbernic-rg35xx-h.dtb}"
 # Page size for mkbootimg
 PAGE_SIZE="${PAGE_SIZE:-2048}"
 
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --device=*)
+      EMMC_DEV="${1#*=}"
+      shift
+      ;;
+    --device|--emmc-dev)
+      [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }
+      EMMC_DEV="$2"
+      shift 2
+      ;;
+    --emmc-dev=*)
+      EMMC_DEV="${1#*=}"
+      shift
+      ;;
+    --boot-part=*)
+      BOOT_PART="${1#*=}"
+      shift
+      ;;
+    --boot-part)
+      [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }
+      BOOT_PART="$2"
+      shift 2
+      ;;
+    --root-part=*)
+      ROOT_PART="${1#*=}"
+      shift
+      ;;
+    --root-part)
+      [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }
+      ROOT_PART="$2"
+      shift 2
+      ;;
+    --help|-h)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "ERROR: Unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+[[ -n "$EMMC_DEV" ]] || { echo "ERROR: --device/EMMC_DEV cannot be empty" >&2; exit 2; }
+BOOT_PART="${BOOT_PART:-$(partition_path "$EMMC_DEV" 4)}"
+ROOT_PART="${ROOT_PART:-$(partition_path "$EMMC_DEV" 5)}"
+[[ -n "$BOOT_PART" ]] || { echo "ERROR: --boot-part/BOOT_PART cannot be empty" >&2; exit 2; }
+[[ -n "$ROOT_PART" ]] || { echo "ERROR: --root-part/ROOT_PART cannot be empty" >&2; exit 2; }
+
 ### --- sanity checks ---
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing tool: $1" >&2; exit 2; }; }
 
@@ -43,6 +126,9 @@ HAVE_MAGISK=0;    command -v magiskboot  >/dev/null 2>&1 && HAVE_MAGISK=1
 (( HAVE_MKBOOTIMG + HAVE_ABOOTIMG + HAVE_UNMK + HAVE_MAGISK > 0 )) || { echo "Need at least one of: mkbootimg / abootimg / unmkbootimg / magiskboot" >&2; exit 2; }
 
 echo "[*] Verifying device nodes..."
+echo "[*] Target disk: $EMMC_DEV"
+echo "[*] Boot partition: $BOOT_PART"
+echo "[*] Root partition: $ROOT_PART"
 lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTLABEL,MOUNTPOINT "$EMMC_DEV"
 
 echo "[*] Checking config_patch in current dir..."
@@ -63,7 +149,7 @@ mkdir -p backups
 sgdisk --backup=backups/gpt-backup.bin "$EMMC_DEV"
 sudo dd if="$BOOT_PART" of=backups/boot-p4-backup.img bs=4M conv=fsync status=progress
 sudo dd if="$ROOT_PART" of=backups/rootfs-p5-backup.img bs=4M conv=fsync status=progress
-( cd backups && sha256sum * > backups.sha256 )
+( cd backups && sha256sum -- * > backups.sha256 )
 
 ### --- clone fresh kernel ---
 echo "[*] Cloning fresh kernel: $KBRANCH"
@@ -124,12 +210,12 @@ if (( HAVE_MAGISK )); then
 fi
 if [[ ! -f "$OLDPWD/$RAMDISK" && $HAVE_UNMK -eq 1 ]]; then
   unmkbootimg -i "$OLDPWD/$BOOT_STOCK" || true
-  R=$(ls -1 *.gz 2>/dev/null | head -n1 || true)
+  R=$(find . -maxdepth 1 -type f -name '*.gz' -printf '%P\n' | sort | head -n1 || true)
   [[ -n "${R:-}" ]] && cp "$R" "$OLDPWD/$RAMDISK" || true
 fi
 if [[ ! -f "$OLDPWD/$RAMDISK" && $HAVE_ABOOTIMG -eq 1 ]]; then
   abootimg -x "$OLDPWD/$BOOT_STOCK" || true
-  R=$(ls -1 initrd.img-* 2>/dev/null | head -n1 || true)
+  R=$(find . -maxdepth 1 -type f -name 'initrd.img-*' -printf '%P\n' | sort | head -n1 || true)
   [[ -n "${R:-}" ]] && cp "$R" "$OLDPWD/$RAMDISK" || true
 fi
 popd >/dev/null
