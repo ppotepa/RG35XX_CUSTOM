@@ -50,9 +50,12 @@ Use when you want a fresh, clean build & immediate flash (backs up GPT + p4 + p5
 ```bash
 chmod +x build_rg35xxh.sh
 sudo ./build_rg35xxh.sh                 # Build + backup + package + modules + flash
+sudo ./build_rg35xxh.sh --device=/dev/sdc  # Use a USB SD reader instead of /dev/mmcblk0
 sudo PACK_MODE=with-dt ./build_rg35xxh.sh  # Alternate packaging
 sudo DTB_NAME=sun50i-h700-anbernic-rg35xx-h-rev6-panel.dtb ./build_rg35xxh.sh
 ```
+
+`build_rg35xxh.sh --device=DEVICE` derives partition 4 and 5 using Linux device naming rules, so `/dev/mmcblk0` maps to `/dev/mmcblk0p4` and `/dev/mmcblk0p5`, while `/dev/sdc` maps to `/dev/sdc4` and `/dev/sdc5`. Use `--boot-part=PART` and `--root-part=PART` if your layout differs.
 
 If boot loops after splash: re-run with a different `DTB_NAME` or `PACK_MODE=with-dt`.
 
