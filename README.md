@@ -10,6 +10,22 @@ sudo ./run_ubuntu.sh
 
 `run_ubuntu.sh` normalizes line endings, marks scripts executable, and delegates to `build.sh`.
 
+## Hardware target
+
+Primary target: Anbernic RG35XX H.
+
+Known hardware context:
+
+- SoC: Allwinner H700.
+- CPU: quad-core ARM Cortex-A53, up to 1.5 GHz.
+- GPU: Mali-G31 MP2 class GPU.
+- RAM: 1 GB.
+- Display: 3.5 inch IPS, 640x480.
+- Stock OS family: Linux 64-bit.
+- Connectivity: WiFi, Bluetooth, HDMI out, USB-C power/data.
+
+The kernel DTS for `sun50i-h700-anbernic-rg35xx-h` exists in upstream Linux. Other H700 handhelds use related but different DTBs.
+
 ## What this builds
 
 - ARM64 Linux kernel from the configured stable branch.
@@ -18,6 +34,29 @@ sudo ./run_ubuntu.sh
 - Minimal root filesystem.
 - Android-style boot image with RG35XX H page size handling.
 - Kernel modules copied into the target root filesystem.
+
+## What this tool can do
+
+- Install/check required build and flashing dependencies.
+- Build Linux kernel, DTBs and kernel modules.
+- Apply `config_patch` to the kernel config.
+- Build BusyBox with `busybox_config_patch`.
+- Create a minimal root filesystem.
+- Create boot images in `catdt` and `with-dt` packaging modes.
+- Enforce/verify RG35XX H boot image page size, default `2048`.
+- Back up GPT, boot partition and rootfs/modules before flashing.
+- Flash boot and root filesystem partitions.
+- Try DTB/package combinations with `dtb_fallback.sh`.
+- Inspect target media and boot image metadata with `sd_diagnostics.sh`.
+- Restore backup artifacts with `restore_backups.sh`.
+
+## What this tool does not do
+
+- It does not build or replace U-Boot/bootloader firmware.
+- It does not provide a complete gaming firmware distribution.
+- It does not guarantee that every hardware feature works on every H700 board revision.
+- It does not auto-detect unknown partition layouts safely; always verify with `lsblk`.
+- It does not apply a changed DTB when using `--skip-build`; DTB changes require a rebuild/repackage.
 
 ## Repository layout
 
@@ -109,6 +148,38 @@ sudo ./run_ubuntu.sh --cmdline="console=tty0 loglevel=7" --no-force-cmdline
 sudo ./run_ubuntu.sh --full-verify
 ```
 
+## Build outputs
+
+Generated files are written under `build/`:
+
+```text
+build/Image              Raw ARM64 kernel image
+build/dtb                Selected DTB copy
+build/dtb.img            DTB used for with-dt packaging
+build/dtb-all.img        Concatenated H700 DTB bundle, if available
+build/dtbs/              Available H700 DTBs copied from the kernel tree
+build/zImage-dtb         Kernel image concatenated with selected DTB
+build/boot-catdt.img     Boot image using concatenated kernel+DTB
+build/boot-with-dt.img   Boot image using separate --dt DTB
+build/boot-new.img       Final boot image selected for flashing
+build/rootfs.tar.gz      Minimal root filesystem archive
+build/modules.tar.gz     Kernel modules archive
+```
+
+If you use `--skip-build`, these outputs must already exist.
+
+## DTB variants
+
+`--dtb=N` selects the DTB used while packaging the boot image.
+
+```text
+0    sun50i-h700-anbernic-rg35xx-h.dtb
+1    sun50i-h700-anbernic-rg35xx-h-rev6-panel.dtb
+2    sun50i-h700-rg40xx-h.dtb
+```
+
+Use `0` first for RG35XX H. If the display is black, garbled, or the device boot loops around display init, try `1`. Use `2` only for RG40XX H or deliberate cross-device testing.
+
 ## DTB and boot packaging fallback
 
 If the device reaches a splash screen, boot loops, or the display stays black, try the fallback helper:
@@ -117,7 +188,7 @@ If the device reaches a splash screen, boot loops, or the display stays black, t
 sudo ./dtb_fallback.sh
 ```
 
-It cycles the supported DTB indexes and packaging modes:
+It cycles the supported DTB indexes and packaging modes. Each attempt forces a rebuild because DTB selection affects boot image creation.
 
 - `catdt`: kernel image concatenated with DTB.
 - `with-dt`: DTB passed separately to boot image tooling.
@@ -132,12 +203,21 @@ sudo ./run_ubuntu.sh --dtb=1 --package=with-dt
 
 ## Target partitions
 
-The modular flasher expects target media detected by the device helper. Typical internal RG35XX H eMMC layouts use:
+The main flasher auto-detects target media by partition labels:
+
+```text
+boot      boot partition
+rootfs    root filesystem partition
+```
+
+Typical internal RG35XX H eMMC layouts also use:
 
 ```text
 p4    Android boot partition
 p5    Linux/rootfs partition
 ```
+
+`backup_sd.sh` and `sd_diagnostics.sh` use p4/p5 when you pass `--device=/dev/...`. They support both `/dev/sdc4` style devices and `/dev/mmcblk0p4` / `/dev/nvme0n1p4` style devices.
 
 Inspect media before flashing:
 
@@ -197,6 +277,20 @@ busybox_config_patch
 ```
 
 Edit those files before running the build if you need different kernel features or BusyBox applets.
+
+## Known limitations
+
+- Mainline DTB support for H700 devices is evolving; stock firmware DTBs may differ.
+- Rev6-panel devices may need the rev6 DTB.
+- RG40XX H is related H700 hardware but not the same handheld as RG35XX H.
+- Full rebuilds are expected when changing DTB, packaging mode, kernel cmdline or page size.
+- `--skip-backup` is faster but removes the easiest recovery path.
+
+## References
+
+- Anbernic RG35XX H product/spec page: `https://anbernic.com/products/rg35xx-h`
+- Upstream Linux RG35XX H DTS: `https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-h.dts`
+- ROCKNIX H700 DTB mapping: `https://rocknix.org/configure/h700-installation/`
 
 ## Safety
 

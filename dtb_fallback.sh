@@ -1,6 +1,7 @@
 #!/bin/bash
 # RG35XX H DTB Fallback Script
-# This script will cycle through DTB variants and packaging modes to find a working combination
+# This script cycles through DTB variants and packaging modes to find a working combination.
+# It forces a rebuild for each attempt because DTB/package flags affect boot image creation.
 
 SCRIPT_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -102,7 +103,7 @@ while true; do
   
   # Run build with current settings
   echo "Running build with current settings..."
-  sudo ./run_ubuntu.sh --skip-build --skip-backup --dtb=$dtb_index --package=$package
+  sudo ./run_ubuntu.sh --force-build --skip-backup --dtb=$dtb_index --package=$package
   
   echo ""
   echo "Build completed. Check if the device booted correctly."
