@@ -164,5 +164,21 @@ setup_ccache() {
 }
 
 cleanup_build() {
-    rm -rf "$BUILD_DIR" 2>/dev/null || true
+    local targets=(
+        "$SCRIPT_DIR/linux"
+        "$SCRIPT_DIR/busybox"
+        "$SCRIPT_DIR/rootfs"
+        "$OUTPUT_DIR"
+        "${TEMP_BUILD_DIR:-}"
+    )
+
+    local target
+    for target in "${targets[@]}"; do
+        [[ -n "$target" ]] || continue
+        [[ "$target" == "$SCRIPT_DIR"* || "$target" == /tmp/rg35haxx_* ]] || {
+            log_warn "Skipping cleanup outside workspace: $target"
+            continue
+        }
+        rm -rf "$target" 2>/dev/null || true
+    done
 }

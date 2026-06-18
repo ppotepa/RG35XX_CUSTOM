@@ -28,6 +28,17 @@ usage() {
   exit 1
 }
 
+partition_path() {
+  local disk="$1"
+  local part_number="$2"
+
+  if [[ "$disk" == *[0-9] ]]; then
+    printf '%sp%s\n' "$disk" "$part_number"
+  else
+    printf '%s%s\n' "$disk" "$part_number"
+  fi
+}
+
 # Parse arguments
 DEVICE=""
 
@@ -122,8 +133,8 @@ main() {
   
   # Backup important partitions
   # Assuming p4 is boot and p5 is root
-  BOOT_PART="${DEVICE}4"
-  ROOT_PART="${DEVICE}5"
+  BOOT_PART="$(partition_path "$DEVICE" 4)"
+  ROOT_PART="$(partition_path "$DEVICE" 5)"
   
   backup_partition "$BOOT_PART" "boot-p4-backup" "4M"
   

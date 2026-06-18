@@ -25,6 +25,17 @@ usage() {
   exit 1
 }
 
+partition_path() {
+  local disk="$1"
+  local part_number="$2"
+
+  if [[ "$disk" == *[0-9] ]]; then
+    printf '%sp%s\n' "$disk" "$part_number"
+  else
+    printf '%s%s\n' "$disk" "$part_number"
+  fi
+}
+
 # Parse arguments
 DEVICE=""
 EXTRACT_BOOT=false
@@ -94,7 +105,7 @@ main() {
   echo
   
   # Boot partition analysis
-  BOOT_PART="${DEVICE}4"
+  BOOT_PART="$(partition_path "$DEVICE" 4)"
   if [[ -b "$BOOT_PART" ]]; then
     log_step "Boot Partition Analysis (p4)"
     echo
@@ -154,7 +165,7 @@ main() {
   fi
   
   # Root partition analysis
-  ROOT_PART="${DEVICE}5"
+  ROOT_PART="$(partition_path "$DEVICE" 5)"
   if [[ -b "$ROOT_PART" ]]; then
     log_step "Root Partition Analysis (p5)"
     echo

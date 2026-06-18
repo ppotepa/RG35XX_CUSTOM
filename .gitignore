@@ -1,3 +1,19 @@
 .vs/
-build/
 .git/
+
+# Build outputs
+build/
+out/
+backups/
+test_results/
+linux/
+busybox/
+rootfs/
+.venv-tools/
+
+# Logs and generated dumps
+*.log
+concat.txt
+
+# Windows helper build cache
+win/build/

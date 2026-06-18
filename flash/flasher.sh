@@ -104,28 +104,12 @@ flash_kernel() {
         log_info "Using default boot image"
     fi
     
-    # If boot-new.img also doesn't exist, try to create it
+    # Build phase is responsible for creating the boot image.
     if [[ ! -f "$boot_image" ]]; then
         log_warn "Boot image not found: $boot_image"
-        log_info "Attempting to create boot image..."
-        
-        # Try to run the boot image fix script
-        if [[ -f "$SCRIPT_DIR/fix_boot_image.sh" ]]; then
-            log_info "Running boot image creation script..."
-            "$SCRIPT_DIR/fix_boot_image.sh" || {
-                log_error "Failed to create boot image"
-                return 1
-            }
-        else
-            log_error "Boot image fix script not found and no boot image available"
-            return 1
-        fi
-        
-        # Check if boot image was created
-        if [[ ! -f "$boot_image" ]]; then
-            log_error "Boot image still not available after creation attempt"
-            return 1
-        fi
+        log_error "No boot image available to flash"
+        log_info "Run without --skip-build, or use --force-build to recreate build outputs."
+        return 1
     fi
     
     # Validate pagesize

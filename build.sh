@@ -37,18 +37,14 @@ EOF
 
     # Advanced tools reference
     echo
-    echo "Advanced Tools:"
-    echo "  ./build_verification.sh      # Build output validation & reporting"
-    echo "  ./advanced_sd_tools.sh       # SD diagnostics, backup, recovery, optimization"
-    echo "  ./automated_testing.sh       # Automated testing & integration checks"
-    echo "  ./dev_tools.sh               # Developer workflow utilities"
-    echo "  ./fix_boot_image.sh          # Manual boot image page size fix"
-    echo "  ./dtb_fallback.sh            # Automatic DTB/packaging cycling"
+    echo "Utility scripts:"
+    echo "  ./install_dependencies.sh    # Install required build tools"
+    echo "  ./dtb_fallback.sh            # Cycle DTB/packaging combinations"
+    echo "  ./backup_sd.sh               # Back up target media"
     echo "  ./restore_backups.sh         # Restore from backup"
-    echo "  ./test_progress.sh           # Progress bar testing"
-    echo "  ./install_dependencies.sh    # Install all required build tools"
+    echo "  ./sd_diagnostics.sh          # Inspect target media and boot image"
     echo
-    echo "See README.md and ADVANCED_FEATURES_COMPLETE.md for full documentation."
+    echo "See README.md for full documentation."
 }
 
 # Parse command line arguments (before sourcing logger to avoid issues)

@@ -1,254 +1,227 @@
-# RG35XX_H Custom Linux Builder
+# RG35HAXX Custom Linux Builder
 
-A modular build system for creating custom Linux kernels for the RG35XX_H handheld gaming device with WiFi, Bluetooth, USB gadgets, and automated flashing capabilities.
+Minimal Linux build and flashing workflow for Anbernic RG35XX H-class devices based on the Allwinner H700 platform.
 
-## Features
-
-- **Custom Kernel Configuration**: Apply your own kernel config patches
-- **Device Tree Support**: Automatic detection and building of RG35XX_H device trees
-- **Modular Architecture**: Clean separation of concerns following SOLID principles
-- **Progress Tracking**: Visual progress bars for build and flash operations
-- **Resume Capability**: Start builds from specific steps (kernel, busybox, rootfs, flash)
-- **Automatic Flashing**: Auto-detect SD cards and flash with minimal user interaction
-- **Backup Creation**: Automatic backup of original firmware (optional)
-
-## Project Structure
-
-```
-new/                           # Main project directory
-├── build_modular.sh           # Main entry point (new modular version)
-├── build_rg35xx.sh           # Original monolithic script
-├── config/
-│   └── constants.sh          # Configuration constants
-├── lib/
-│   ├── logger.sh            # Logging utilities
-│   ├── system.sh            # System utilities
-│   └── device.sh            # Device management
-├── builders/
-│   ├── kernel_builder.sh    # Kernel building
-│   ├── busybox_builder.sh   # BusyBox building
-│   └── rootfs_builder.sh    # Root filesystem
-├── flash/
-│   └── flasher.sh           # SD card flashing
-├── config_patch            # Kernel configuration
-├── busybox_config_patch     # BusyBox configuration (optional)
-├── run_ubuntu.sh           # Ubuntu execution wrapper
-└── out/                     # Build outputs
-```
-
-## Quick Start
-
-### Prerequisites
-- Ubuntu / Debian (or WSL) with root access
-- Toolchain: `aarch64-linux-gnu-*`
-- Utilities: `git make gcc dtc mkbootimg (recommended) magiskboot|unmkbootimg|abootimg sgdisk parted pv cpio gzip` 
-- Access to internal eMMC (p4 = boot, p5 = rootfs) or SD card clone
-
-### One-Shot End-to-End Script
-Use when you want a fresh, clean build & immediate flash (backs up GPT + p4 + p5). Place your kernel config as `./config_patch` (file or directory of `*.config`).
+This repo is intentionally Linux-first. The supported entrypoint is:
 
 ```bash
-chmod +x build_rg35xxh.sh
-sudo ./build_rg35xxh.sh                 # Build + backup + package + modules + flash
-sudo ./build_rg35xxh.sh --device=/dev/sdc  # Use a USB SD reader instead of /dev/mmcblk0
-sudo PACK_MODE=with-dt ./build_rg35xxh.sh  # Alternate packaging
-sudo DTB_NAME=sun50i-h700-anbernic-rg35xx-h-rev6-panel.dtb ./build_rg35xxh.sh
+sudo ./run_ubuntu.sh
 ```
 
-`build_rg35xxh.sh --device=DEVICE` derives partition 4 and 5 using Linux device naming rules, so `/dev/mmcblk0` maps to `/dev/mmcblk0p4` and `/dev/mmcblk0p5`, while `/dev/sdc` maps to `/dev/sdc4` and `/dev/sdc5`. Use `--boot-part=PART` and `--root-part=PART` if your layout differs.
+`run_ubuntu.sh` normalizes line endings, marks scripts executable, and delegates to `build.sh`.
 
-If boot loops after splash: re-run with a different `DTB_NAME` or `PACK_MODE=with-dt`.
+## What this builds
 
-### Modular Build Flow
-For incremental development with caching.
+- ARM64 Linux kernel from the configured stable branch.
+- RG35XX H / related H700 DTB variants.
+- BusyBox userspace.
+- Minimal root filesystem.
+- Android-style boot image with RG35XX H page size handling.
+- Kernel modules copied into the target root filesystem.
+
+## Repository layout
+
+```text
+.
+├── run_ubuntu.sh              # Main Ubuntu launcher
+├── build.sh                   # Main modular build/flash orchestrator
+├── install_dependencies.sh    # Dependency installer/checker
+├── dtb_fallback.sh            # Try DTB and boot packaging combinations
+├── backup_sd.sh               # Explicit SD/eMMC backup helper
+├── restore_backups.sh         # Restore latest backup set
+├── sd_diagnostics.sh          # Inspect target media and boot image
+├── config_patch               # Kernel config fragment
+├── busybox_config_patch       # BusyBox config fragment
+├── builders/                  # Kernel, BusyBox, rootfs, bootargs builders
+├── config/                    # Shared constants
+├── flash/                     # Flashing implementation
+└── lib/                       # Shared shell libraries
+```
+
+## Requirements
+
+- Ubuntu or Debian-like Linux environment.
+- Root access for mounting, formatting and flashing.
+- ARM64 cross compiler: `aarch64-linux-gnu-*`.
+- Build tools: `git`, `make`, `gcc`, `dtc`, `rsync`, `cpio`, `gzip`.
+- Boot image tools: preferably `mkbootimg` and `abootimg`.
+- Disk tools: `lsblk`, `sgdisk`, `parted`, `dd`, `mkfs.ext4`.
+
+Install/check dependencies:
 
 ```bash
-sudo ./run_ubuntu.sh                 # Full build + detect & flash SD
-sudo ./run_ubuntu.sh --skip-build    # Only flash existing outputs
-sudo ./run_ubuntu.sh --force-build   # Force fresh rebuild
+sudo ./install_dependencies.sh install
+sudo ./install_dependencies.sh check
+```
+
+## Main workflow
+
+Full build with SD/eMMC detection, backup and flashing:
+
+```bash
+sudo ./run_ubuntu.sh
+```
+
+Build without requiring target media at startup:
+
+```bash
+sudo ./run_ubuntu.sh --skip-sd-check
+```
+
+Flash existing build outputs:
+
+```bash
+sudo ./run_ubuntu.sh --skip-build
+```
+
+Force a clean rebuild:
+
+```bash
+sudo ./run_ubuntu.sh --force-build
+```
+
+Fast flash without backup:
+
+```bash
+sudo ./run_ubuntu.sh --skip-build --skip-backup
+```
+
+## Build options
+
+```text
+--skip-build          Skip kernel build and flash existing outputs.
+--force-build         Rebuild even if outputs already exist.
+--skip-sd-check       Do not require target media before build.
+--skip-backup         Skip pre-flash backups.
+--dtb=N               Select DTB variant: 0, 1 or 2.
+--package=MODE        Boot image packaging mode: catdt or with-dt.
+--cmdline=STR         Override kernel command line.
+--no-force-cmdline    Do not force CONFIG_CMDLINE.
+--pagesize=N          Override boot image page size. Default is 2048.
+--full-verify         Compute full SHA256 of boot partition after flashing.
+```
+
+Examples:
+
+```bash
 sudo ./run_ubuntu.sh --dtb=1 --package=with-dt
 sudo ./run_ubuntu.sh --cmdline="console=tty0 loglevel=7" --no-force-cmdline
-sudo ./run_ubuntu.sh --pagesize=4096 # Custom boot image pagesize (default 2048)
+sudo ./run_ubuntu.sh --full-verify
 ```
 
-Resume granularity examples (if present in older flow):
-```bash
-sudo ./build_modular.sh --start-from modules
-sudo ./build_modular.sh --start-from busybox
-sudo ./build_modular.sh --start-from rootfs
-```
+## DTB and boot packaging fallback
 
-### New Flags (Modular)
-| Flag | Description |
-|------|-------------|
-| `--dtb=N` | Select DTB variant index (0,1,2) |
-| `--package=catdt|with-dt` | Boot image packaging mode |
-| `--cmdline=STR` | Override kernel command line |
-| `--no-force-cmdline` | Do not set CONFIG_CMDLINE_FORCE |
-| `--pagesize=N` | Override boot image page size (default from stock header or 2048) |
-| `--skip-build` | Skip build, flash only |
-| `--force-build` | Force rebuild outputs |
-| `--skip-backup` | Skip backups (faster, riskier) |
-| `--skip-sd-check` | Build without SD detection |
-| `--full-verify` | After flashing compute full SHA256 of boot partition (slow) |
+If the device reaches a splash screen, boot loops, or the display stays black, try the fallback helper:
 
-### Partition Roles (Typical RG35XX H Internal eMMC)
-| Part | Node | Type | Role |
-|------|------|------|------|
-| p1 | /dev/mmcblk0p1 | FAT / misc | Vendor assets (leave) |
-| p2 | /dev/mmcblk0p2 | ext4/raw | System/vendor (leave) |
-| p3 | /dev/mmcblk0p3 | raw | Misc/metadata |
-| p4 | /dev/mmcblk0p4 | Android boot | Kernel + ramdisk (we flash) |
-| p5 | /dev/mmcblk0p5 | ext4 | Root filesystem / modules |
-
-Inspect layout:
-```bash
-lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTLABEL /dev/mmcblk0
-sgdisk -p /dev/mmcblk0
-```
-
-### Fallback / Troubleshooting
-Use automatic cycling of DTB variants & packaging modes:
 ```bash
 sudo ./dtb_fallback.sh
 ```
-After each attempt, test boot; script iterates combinations.
 
-Typical remedies for splash loop:
-1. Switch DTB variant (`--dtb=`)
-2. Switch packaging (`--package=with-dt` or `catdt`)
-3. Confirm `--pagesize 2048`
-4. Force console cmdline (default) or add UART: `--cmdline="console=tty0 console=ttyS0,115200 earlycon loglevel=7 ignore_loglevel"`
+It cycles the supported DTB indexes and packaging modes:
 
-### Recovery
-Automatic restore (latest backup set):
+- `catdt`: kernel image concatenated with DTB.
+- `with-dt`: DTB passed separately to boot image tooling.
+
+Common manual attempts:
+
+```bash
+sudo ./run_ubuntu.sh --dtb=1
+sudo ./run_ubuntu.sh --package=with-dt
+sudo ./run_ubuntu.sh --dtb=1 --package=with-dt
+```
+
+## Target partitions
+
+The modular flasher expects target media detected by the device helper. Typical internal RG35XX H eMMC layouts use:
+
+```text
+p4    Android boot partition
+p5    Linux/rootfs partition
+```
+
+Inspect media before flashing:
+
+```bash
+sudo ./sd_diagnostics.sh
+sudo ./sd_diagnostics.sh --device=/dev/sdc
+```
+
+## Backups and recovery
+
+The main flash flow creates backups unless `--skip-backup` is used.
+
+Create an explicit backup:
+
+```bash
+sudo ./backup_sd.sh
+sudo ./backup_sd.sh --device=/dev/sdc
+```
+
+Restore the latest backup set:
+
 ```bash
 sudo ./restore_backups.sh
 ```
-Manual (if you copied backups elsewhere):
+
+Manual restore commands are printed by the backup/restore helpers. Review device paths carefully before writing with `dd`.
+
+## Boot image notes
+
+RG35XX H boot images normally require page size `2048`. The build flow creates and verifies boot images through `lib/bootimg.sh`.
+
+Useful flags:
+
 ```bash
-sudo sgdisk --load-backup=gpt-backup.bin /dev/mmcblk0
-sudo dd if=boot-p4-backup.img of=/dev/mmcblk0p4 bs=4M conv=fsync status=progress
-sudo dd if=rootfs-p5-backup.img of=/dev/mmcblk0p5 bs=4M conv=fsync status=progress
-```
-To restore only modules (rootfs mounted at /mnt/p5):
-```bash
-sudo tar -xzf modules-backup.tar.gz -C /mnt/p5
+sudo ./run_ubuntu.sh --pagesize=2048
+sudo ./run_ubuntu.sh --full-verify
 ```
 
-### Integrity & Verification
-- Boot image pagesize enforced at build (default 2048) and checked before flash.
-- Post-flash hash comparison (first chunk) warns on mismatch.
-- Full hash verification optional (read entire p4 and compare to source SHA256).
+If boot image tooling is missing, install dependencies first:
 
-### Ramdisk Handling
-One-shot script extracts stock ramdisk (magiskboot / unmkbootimg / abootimg). Modular path creates a minimal placeholder if extraction not possible. For custom init modifications, unpack the extracted ramdisk, edit, then repack before packaging.
+```bash
+sudo ./install_dependencies.sh install
+```
 
 ## Configuration
 
-### Kernel Configuration
-Edit `config_patch` to customize kernel features:
-- WiFi and Bluetooth support
-- USB gadget modes
-- Development tools
-- Custom drivers
+Kernel options live in:
 
-### BusyBox Configuration  
-Edit `busybox_config_patch` to customize userspace tools (optional).
+```text
+config_patch
+```
 
-## Build Process
+BusyBox overrides live in:
 
-1. **Dependency Check**: Automatically installs required packages
-2. **SD Card Detection**: Finds and validates RG35XX_H SD card
-3. **Kernel Building**: Downloads source, applies config, builds kernel and DTBs
-4. **BusyBox Building**: Creates minimal userspace
-5. **Root Filesystem**: Sets up basic Linux filesystem structure
-6. **Flashing**: Writes kernel and rootfs to SD card with progress tracking
+```text
+busybox_config_patch
+```
 
-## Advanced Features & Developer Tools
+Edit those files before running the build if you need different kernel features or BusyBox applets.
 
-### Build Verification & Quality Assurance
-- `build_verification.sh` — Comprehensive build output validation, performance testing, and reporting.
-- Usage:
-  ```bash
-  ./build_verification.sh verify      # Validate build outputs
-  ./build_verification.sh all         # Full verification and report
-  ```
+## Safety
 
-### SD Card Management & Recovery
-- `advanced_sd_tools.sh` — Enhanced SD diagnostics, backup, recovery, and optimization.
-- Usage:
-  ```bash
-  ./advanced_sd_tools.sh diagnose     # Run SD diagnostics
-  ./advanced_sd_tools.sh backup full  # Full disk backup
-  ./advanced_sd_tools.sh recover gpt backups/<dir>  # Restore GPT
-  ./advanced_sd_tools.sh optimize     # Optimize SD card
-  ```
+This project writes directly to block devices. Before flashing:
 
-### Automated Testing Suite
-- `automated_testing.sh` — Full environment and build system testing, integration checks, and HTML reporting.
-- Usage:
-  ```bash
-  ./automated_testing.sh all          # Run all tests and generate report
-  ./automated_testing.sh quick        # Quick toolchain and build tests
-  ./automated_testing.sh performance  # Performance benchmarks
-  ```
+- Confirm the target disk with `lsblk`.
+- Keep backups unless you are intentionally doing a fast flash.
+- Avoid running destructive operations against your host OS disk.
+- Prefer `--skip-sd-check` only when you are building artifacts without attached target media.
 
-### Developer Utilities
-- `dev_tools.sh` — Clean, status, config, debug, and benchmarking tools for development workflow.
-- Usage:
-  ```bash
-  ./dev_tools.sh status               # Show environment status
-  ./dev_tools.sh clean                # Clean build artifacts
-  ./dev_tools.sh debug                # Collect debug info
-  ./dev_tools.sh benchmark            # Run benchmarks
-  ```
+## If the current version breaks
 
-### Summary Table of Utilities
-| Script                   | Purpose                                      |
-|--------------------------|----------------------------------------------|
-| build_verification.sh    | Build output validation & reporting           |
-| advanced_sd_tools.sh     | SD diagnostics, backup, recovery, optimization|
-| automated_testing.sh     | Automated testing & integration checks        |
-| dev_tools.sh             | Developer workflow utilities                  |
-| dtb_fallback.sh          | Automatic DTB/packaging cycling               |
-| restore_backups.sh       | Restore from backup                          |
-| test_progress.sh         | Progress bar testing                         |
-| install_dependencies.sh  | Install all required build tools              |
-| fix_boot_image.sh        | Manual boot image page size fix               |
+If a newer repo state stops working, you can go back to a previous commit:
 
-All scripts are executable and can be run directly from the `new/` directory.
+```bash
+git log --oneline
+git checkout <commit-sha>
+```
 
-**For full documentation and advanced usage, see the individual script headers and the `ADVANCED_FEATURES_COMPLETE.md` file.**
+Use this only after saving or committing your own local changes. To return to the main branch later:
 
-## Hardware Support
-
-- **Target Device**: Anbernic RG35XX_H handheld
-- **SoC**: Allwinner H700 (H616 variant)
-- **Architecture**: ARM64 (aarch64)
-- **Device Tree**: `sun50i-h700-anbernic-rg35xx-h.dts`
-
-## Development
-
-The modular architecture makes it easy to:
-- Add new builders for different components
-- Customize flashing procedures
-- Extend device support
-- Add new configuration options
-
-Each module has a single responsibility and clean interfaces, following SOLID principles.
-
-## Legacy Support
-
-The original monolithic script (`build_rg35xx.sh`) is preserved for compatibility. The new modular system (`build_modular.sh`) is recommended for all new development.
-
-## Contributing
-
-1. Follow the existing modular structure
-2. Each new feature should be in its own module
-3. Maintain backward compatibility where possible
-4. Test on actual RG35XX_H hardware
+```bash
+git switch main
+```
 
 ## License
 
-This project is open source. See individual files for specific licensing information.
+No repository-level license is currently declared. Check upstream components for their own licenses.
